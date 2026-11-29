@@ -789,11 +789,12 @@ function findSimilarNamed(list, name, center, maxM = POINT_DEDUP_M) {
  * Keep a named pin from 記帳 / 修正定位 so later visits can autofill.
  * Skips blank names and existing nearby same-name regions.
  */
-export function rememberNamedPoint({ lat, lng, name, source = 'local' } = {}) {
+export function rememberNamedPoint({ lat, lng, name, source = 'local', icon } = {}) {
   const trimmed = String(name || '').trim();
   if (!trimmed) return null;
   const center = { lat: Number(lat), lng: Number(lng) };
   if (!Number.isFinite(center.lat) || !Number.isFinite(center.lng)) return null;
+  const glyph = normalizePinIcon(icon);
   const all = loadLandmarkRegions();
   const similar = findSimilarNamed(all, trimmed, center);
   if (similar) {
@@ -802,6 +803,7 @@ export function rememberNamedPoint({ lat, lng, name, source = 'local' } = {}) {
       ...similar,
       center,
       radiusM: similar.radiusM || DEFAULT_POINT_NEARBY_M,
+      icon: glyph,
       updatedAt: Date.now(),
       source: similar.source || source,
     };
@@ -815,12 +817,18 @@ export function rememberNamedPoint({ lat, lng, name, source = 'local' } = {}) {
     radiusM: DEFAULT_POINT_NEARBY_M,
     vertices: [],
     shape: SHAPE_POINT,
-    icon: PIN_ICON_DEFAULT,
+    icon: glyph,
     updatedAt: Date.now(),
     source,
   };
   upsertLandmarkRegionLocal(created);
   return created;
+}
+
+const SEA_COUNTRY_CODES = 'my,sg,id,th,vn,ph,bn,kh,la,mm,tl';
+
+export function isSoutheastAsia(lat, lng) {
+  return lat >= -11 && lat <= 28 && lng >= 92 && lng <= 141;
 }
 
 export async function searchNominatim(query, limit = 6, near = null) {
@@ -831,12 +839,14 @@ export async function searchNominatim(query, limit = 6, near = null) {
     q,
     limit: String(limit),
     addressdetails: '0',
+    'accept-language': 'en',
   };
   if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
-    const latPad = 6 / 111;
-    const lngPad = 6 / (111 * Math.max(0.2, Math.cos((near.lat * Math.PI) / 180)));
+    const latPad = 8 / 111;
+    const lngPad = 8 / (111 * Math.max(0.2, Math.cos((near.lat * Math.PI) / 180)));
     params.viewbox = `${near.lng - lngPad},${near.lat + latPad},${near.lng + lngPad},${near.lat - latPad}`;
-    params.bounded = '1';
+    params.bounded = '0';
+    if (isSoutheastAsia(near.lat, near.lng)) params.countrycodes = SEA_COUNTRY_CODES;
   }
   const url = 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams(params).toString();
   const res = await fetch(url, { headers: { Accept: 'application/json' } });

@@ -460,8 +460,8 @@ function ExpensePage() {
     }
   };
 
-  const askAiForPhoto = async (index, { pack = false } = {}) => {
-    const photo = photos[index];
+  const askAiForPhoto = async (index, { pack = false, photo: photoOverride } = {}) => {
+    const photo = photoOverride || photos[index];
     if (!photo?.base64 || aiLock.current || aiBusyIndex >= 0) return;
     aiLock.current = true;
     const tpl = aiTemplate;
@@ -1375,6 +1375,40 @@ function ExpensePage() {
     };
   }, [fromPhoto]);
 
+  const submitSectionRef = useRef(null);
+  const [submitOffscreen, setSubmitOffscreen] = useState(false);
+  const [submitFromScrollDown, setSubmitFromScrollDown] = useState(false);
+  const submitScrollY = useRef(0);
+  useEffect(() => {
+    const el = submitSectionRef.current;
+    if (!el) {
+      setSubmitOffscreen(false);
+      return undefined;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => setSubmitOffscreen(!entry.isIntersecting),
+      { rootMargin: '0px 0px -72px 0px', threshold: 0.2 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ledger]);
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY || 0;
+      const delta = y - submitScrollY.current;
+      if (delta > 10) setSubmitFromScrollDown(true);
+      else if (delta < -10) setSubmitFromScrollDown(false);
+      submitScrollY.current = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  const showSubmitDock = submitFromScrollDown && submitOffscreen && ledger === 'now';
+  useEffect(() => {
+    document.body.classList.toggle('has-expense-submit-dock', showSubmitDock);
+    return () => document.body.classList.remove('has-expense-submit-dock');
+  }, [showSubmitDock]);
+
   const backToPhoto = () => {
     applyHash(hrefFor(ROUTES.PHOTO), { replace: true, state: { fromHome: true } });
   };
@@ -1881,6 +1915,12 @@ function ExpensePage() {
               setPhotos((list) => list.map((p, i) => (i === editPhotoIndex ? next : p)));
               setEditPhotoIndex(-1);
             }}
+            onSuggest={(next) => {
+              const index = editPhotoIndex;
+              setPhotos((list) => list.map((p, i) => (i === index ? next : p)));
+              setEditPhotoIndex(-1);
+              askAiForPhoto(index, { photo: next });
+            }}
           />
         ) : null}
         {(aiError || aiStatus || aiMeta.prompt || aiSuggestions.length > 0 || aiCalAsk || aiPicked) && (
@@ -1994,7 +2034,7 @@ function ExpensePage() {
           </div>
         )}
 
-        <div className="submit-section submit-section--actions">
+        <div className="submit-section submit-section--actions" ref={submitSectionRef}>
           <button type="button" className="submit submit--ghost" onClick={clearAllWithConfirm}>
             全部清空
           </button>
@@ -2015,6 +2055,26 @@ function ExpensePage() {
                   : '提交'}
           </button>
         </div>
+        {showSubmitDock ? (
+          <div className="expense-submit-dock">
+            <button
+              type="button"
+              className="submit submit--primary"
+              onClick={handleSubmit}
+              disabled={isSubmitting || !amount || !selectedTag || !input}
+            >
+              {isSubmitting
+                ? '佇列中…'
+                : !amount || !selectedTag || !input
+                  ? !amount
+                    ? '請填入金額'
+                    : '請先完成分類'
+                  : editingId != null
+                    ? '更新並送出'
+                    : '提交'}
+            </button>
+          </div>
+        ) : null}
 
         <Log
           log={log}

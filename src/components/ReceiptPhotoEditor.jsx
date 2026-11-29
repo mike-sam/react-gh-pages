@@ -301,7 +301,7 @@ function CropBox({ crop, onChange }) {
   );
 }
 
-function ReceiptPhotoEditor({ photo, onApply, onClose }) {
+function ReceiptPhotoEditor({ photo, onApply, onClose, onSuggest }) {
   const overlayRef = useRef(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -441,6 +441,18 @@ function ReceiptPhotoEditor({ photo, onApply, onClose }) {
     onApply(out);
   };
 
+  const suggest = () => {
+    const out = latestRef.current;
+    if (!out || !onSuggest) return;
+    saveReceiptPrefs({
+      preset,
+      quality,
+      maxEdge,
+      maxBytes,
+    });
+    onSuggest(out);
+  };
+
   if (!source) return null;
 
   return createPortal(
@@ -484,9 +496,6 @@ function ReceiptPhotoEditor({ photo, onApply, onClose }) {
           </span>
           <button type="button" className="receipt-editor-text" onClick={closeEditor}>
             取消
-          </button>
-          <button type="button" className="receipt-editor-apply" disabled={busy} onClick={apply}>
-            套用
           </button>
         </div>
 
@@ -594,6 +603,16 @@ function ReceiptPhotoEditor({ photo, onApply, onClose }) {
           <p className="receipt-editor-hint">
             左右旋轉、先裁掉多餘邊，再看壓縮預覽。套用後才寫進送出檔，送出前可再改。
           </p>
+        </div>
+        <div className="receipt-editor-dock">
+          <button type="button" className="receipt-editor-apply" disabled={busy} onClick={apply}>
+            套用
+          </button>
+          {onSuggest ? (
+            <button type="button" className="receipt-editor-apply is-suggest" disabled={busy} onClick={suggest}>
+              建議
+            </button>
+          ) : null}
         </div>
       </div>
     </div>,

@@ -28,12 +28,11 @@ function HeaderActions({ compact = false }) {
   return (
     <div className={`header-actions ${compact ? 'header-actions-compact' : ''}`}>
       <QueueStatusBadge />
-      {locationMode === 'live' && (
+      {locationMode === 'live' ? (
         <span className="location-mode-live-hint" title="每次記帳、行事曆會先實時 GPS">
           實時
         </span>
-      )}
-      {hasLocation && (
+      ) : hasLocation ? (
         <button
           type="button"
           className={`location-age-label ${showFullTime ? 'is-expanded' : ''}`}
@@ -42,7 +41,7 @@ function HeaderActions({ compact = false }) {
         >
           {showFullTime ? fullLabel : shortLabel}
         </button>
-      )}
+      ) : null}
       <LocationPinButton compact={compact} />
       <ThemeToggle compact={compact} />
       <QuickLinksButton compact={compact} />

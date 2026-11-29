@@ -13,9 +13,11 @@ import {
   loadLandmarkRegions,
   loadSheetPlaces,
   mergePlaceCatalog,
+  PIN_ICONS,
   rememberNamedPoint,
-  searchLocalLandmarks,
+  saveSavedLocationRemote,
   searchNominatim,
+  upsertLandmarkRegionRemote,
 } from '../utils/landmarkRegions';
 import { useHistoryOverlay } from '../hooks/useHistoryOverlay';
 import { applyHash, clearHistoryOverlays, getHashPath, hrefFor, ROUTES } from '../utils/routing';
@@ -61,10 +63,6 @@ function LocationMapPickerModal({
     hasInitial ? initialLng : DEFAULT_MAP_CENTER.lng,
   ]);
   const [label, setLabel] = useState(initialLabel || '');
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsHint, setGpsHint] = useState('');
   const [basemap, setBasemap] = useState('street');
@@ -76,9 +74,13 @@ function LocationMapPickerModal({
   const [sheetPlaces, setSheetPlaces] = useState(() => loadSheetPlaces());
   const [matches, setMatches] = useState([]);
   const [selectedMatchId, setSelectedMatchId] = useState(null);
-  const [savedQuery, setSavedQuery] = useState('');
   const [savedSort, setSavedSort] = useState('near');
   const [manageHint, setManageHint] = useState('');
+  const [saveIcon, setSaveIcon] = useState('place');
+  const [saveNote, setSaveNote] = useState('');
+  const [savingPlace, setSavingPlace] = useState(false);
+  const [mapHits, setMapHits] = useState([]);
+  const [searchOpen, setSearchOpen] = useState(false);
   const labelTouchedRef = useRef(false);
   const autoFilledIdRef = useRef(null);
   const positionRef = useRef(position);
@@ -129,15 +131,12 @@ function LocationMapPickerModal({
     setLabel(initialLabel || '');
     labelTouchedRef.current = Boolean(initialLabel);
     autoFilledIdRef.current = null;
-    setQuery('');
-    setResults([]);
-    setSearchError('');
     setGpsHint('');
     setOffMarker(false);
     setSelectedMatchId(null);
-    setSavedQuery('');
     setSavedSort('near');
     setManageHint('');
+    setMapHits([]);
     setFocusNonce((n) => n + 1);
 
     const local = loadLandmarkRegions();
@@ -221,69 +220,6 @@ function LocationMapPickerModal({
     });
   };
 
-  const clearSearch = () => {
-    setQuery('');
-    setResults([]);
-    setSearchError('');
-  };
-
-  const handleSearch = async (e) => {
-    e?.preventDefault?.();
-    const q = query.trim();
-    if (!q) {
-      clearSearch();
-      return;
-    }
-    setSearching(true);
-    setSearchError('');
-    setResults([]);
-    const local = searchLocalLandmarks(q, pointCatalog).map((r) => ({
-      kind: 'landmark',
-      id: r.id,
-      lat: r.center.lat,
-      lng: r.center.lng,
-      name: r.name,
-    }));
-    let mapHits = [];
-    try {
-      mapHits = await searchNominatim(q);
-    } catch (err) {
-      if (local.length === 0) {
-        setSearchError(err.message || '搜尋失敗');
-        setSearching(false);
-        return;
-      }
-    }
-    const next = [...local, ...mapHits];
-    if (next.length === 0) setSearchError('找不到結果');
-    else setResults(next);
-    setSearching(false);
-  };
-
-  const pickResult = (item) => {
-    setPosition([item.lat, item.lng]);
-    setResults([]);
-    setFocusNonce((n) => n + 1);
-    const hits = refreshMatches(item.lat, item.lng);
-    if (item.kind === 'landmark') {
-      const hit = pointCatalog.find((p) => p.id === item.id) || {
-        id: item.id,
-        name: item.name,
-        center: { lat: item.lat, lng: item.lng },
-      };
-      selectPlace(hit);
-      return;
-    }
-    labelTouchedRef.current = false;
-    const inside = hits.filter((h) => h.inside);
-    if (inside.length === 0) {
-      setLabel(item.name.split(',')[0] || item.name);
-      labelTouchedRef.current = true;
-    } else {
-      applyMatchAutofill(hits);
-    }
-  };
-
   const pickMatch = (hit) => {
     setLabel(hit.name);
     labelTouchedRef.current = true;
@@ -300,6 +236,40 @@ function LocationMapPickerModal({
     setManageHint(`所屬：${hit.name}`);
   };
 
+  const pickMapHit = (item) => {
+    setPosition([item.lat, item.lng]);
+    setFocusNonce((n) => n + 1);
+    const shortName = String(item.name || '').split(',')[0].trim();
+    setLabel(shortName);
+    labelTouchedRef.current = true;
+    setSelectedMatchId(null);
+    setMapHits([]);
+    refreshMatches(item.lat, item.lng);
+    setManageHint(`地圖：${shortName}`);
+  };
+
+  useEffect(() => {
+    const q = label.trim();
+    if (q.length < 2) {
+      setMapHits([]);
+      return undefined;
+    }
+    let cancel = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const here = positionRef.current;
+        const hits = await searchNominatim(q, 5, { lat: here[0], lng: here[1] });
+        if (!cancel) setMapHits(hits);
+      } catch {
+        if (!cancel) setMapHits([]);
+      }
+    }, 450);
+    return () => {
+      cancel = true;
+      window.clearTimeout(timer);
+    };
+  }, [label]);
+
   const handleConfirm = () => {
     const name = label.trim();
     if (name && !selectedMatchId) {
@@ -307,6 +277,7 @@ function LocationMapPickerModal({
         lat: position[0],
         lng: position[1],
         name,
+        icon: saveIcon,
       });
     }
     onSave?.({
@@ -318,6 +289,58 @@ function LocationMapPickerModal({
     });
     onClose?.();
   };
+
+  const saveNewPlace = async (rawName) => {
+    const name = String(rawName || '').trim();
+    if (!name || savingPlace) return;
+    setSavingPlace(true);
+    setSaveNote('');
+    const saved = rememberNamedPoint({
+      lat: position[0],
+      lng: position[1],
+      name,
+      icon: saveIcon,
+    });
+    setLabel(name);
+    labelTouchedRef.current = true;
+    if (saved?.id) {
+      setSelectedMatchId(saved.id);
+      setRegions(loadLandmarkRegions());
+      setSheetPlaces(loadSheetPlaces());
+    }
+    try {
+      await Promise.allSettled([
+        saved ? upsertLandmarkRegionRemote(saved) : null,
+        saveSavedLocationRemote(saved || { center: { lat: position[0], lng: position[1] }, name }),
+      ]);
+      setSaveNote('已儲存到地點');
+      setManageHint(`已儲存：${name}`);
+    } finally {
+      setSavingPlace(false);
+    }
+  };
+
+  const renderNewPlace = (name) => (
+    <div className="location-new-place">
+      <p>名單沒有「{name}」。選分類後可存成地點。</p>
+      <div className="location-new-place-icons" role="group" aria-label="地點分類">
+        {PIN_ICONS.map((icon) => (
+          <button
+            key={icon.id}
+            type="button"
+            className={saveIcon === icon.id ? 'is-on' : ''}
+            onClick={() => setSaveIcon(icon.id)}
+          >
+            {icon.label}
+          </button>
+        ))}
+      </div>
+      <button type="button" onClick={() => saveNewPlace(name)} disabled={savingPlace}>
+        {savingPlace ? '儲存中…' : '儲存到地點'}
+      </button>
+      {saveNote ? <span>{saveNote}</span> : null}
+    </div>
+  );
 
   const shapesToShow = useMemo(
     () =>
@@ -334,7 +357,7 @@ function LocationMapPickerModal({
   );
 
   const savedList = useMemo(() => {
-    const q = savedQuery.trim().toLowerCase();
+    const q = label.trim().toLowerCase();
     const here = { lat: position[0], lng: position[1] };
     let list = pointCatalog.map((r) => ({
       ...r,
@@ -353,9 +376,10 @@ function LocationMapPickerModal({
       return a.distanceM - b.distanceM;
     });
     return list;
-  }, [pointCatalog, position, savedQuery, savedSort, matches]);
+  }, [pointCatalog, position, label, savedSort, matches]);
 
-  const visibleSaved = savedQuery.trim() ? savedList : savedList.slice(0, SAVED_LIST_CAP);
+  const typedName = label.trim();
+  const visibleSaved = typedName ? savedList : savedList.slice(0, SAVED_LIST_CAP);
 
   if (!open) return null;
 
@@ -417,47 +441,6 @@ function LocationMapPickerModal({
 
         <div className="map-editor-content">
           {gpsHint && <div className="location-gps-hint">{gpsHint}</div>}
-
-          <form className="location-search-form" onSubmit={handleSearch}>
-            <input
-              className="entry-text-input location-search-input"
-              value={query}
-              onChange={(e) => {
-                const v = e.target.value;
-                setQuery(v);
-                if (!v.trim()) {
-                  setResults([]);
-                  setSearchError('');
-                }
-              }}
-              placeholder="搜尋地圖或地標"
-            />
-            {query.trim() || results.length > 0 || searchError ? (
-              <button type="button" className="location-search-clear" onClick={clearSearch}>
-                清空
-              </button>
-            ) : null}
-            <button type="submit" className="location-search-btn" disabled={searching}>
-              {searching ? '…' : '搜尋'}
-            </button>
-          </form>
-          {searchError && <div className="location-search-error">{searchError}</div>}
-          {results.length > 0 && (
-            <ul className="location-search-results">
-              {results.map((item, idx) => (
-                <li key={`${item.kind}-${item.lat}-${item.lng}-${idx}`}>
-                  <button type="button" onClick={() => pickResult(item)}>
-                    <span
-                      className={`location-search-kind${item.kind === 'landmark' ? ' is-landmark' : ''}`}
-                    >
-                      {item.kind === 'landmark' ? '地標' : '地圖'}
-                    </span>
-                    {item.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
 
           <div className="leaflet-map-container location-picker-map">
             <div className="parking-map-basemap" role="group" aria-label="地圖類型">
@@ -589,9 +572,17 @@ function LocationMapPickerModal({
             <div className="saved-places-toolbar">
               <input
                 className="entry-text-input saved-places-filter"
-                value={savedQuery}
-                onChange={(e) => setSavedQuery(e.target.value)}
-                placeholder="搜尋地標名稱"
+                value={label}
+                onChange={(e) => {
+                  setLabel(e.target.value);
+                  setSaveNote('');
+                  setSearchOpen(true);
+                  labelTouchedRef.current = true;
+                  setSelectedMatchId(null);
+                }}
+                onFocus={() => setSearchOpen(true)}
+                onBlur={() => setSearchOpen(false)}
+                placeholder="輸入或搜尋地點名稱"
               />
               <div className="saved-places-sort" role="group" aria-label="排序">
                 {SAVED_SORTS.map((s) => (
@@ -610,11 +601,29 @@ function LocationMapPickerModal({
               <div className="saved-places-hint">點附近地點作為所屬名稱。拖曳標記只調目前座標。</div>
             ) : null}
             {manageHint && <div className="saved-places-hint">{manageHint}</div>}
+            {searchOpen && mapHits.length > 0 && typedName ? (
+              <ul className="location-search-results">
+                {mapHits.map((item, idx) => (
+                  <li key={`${item.lat}-${item.lng}-${idx}`}>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => pickMapHit(item)}
+                    >
+                      <span className="location-search-kind">附近</span>
+                      {item.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {visibleSaved.length > 0 ? (
               renderSavedList(visibleSaved)
+            ) : typedName ? (
+              renderNewPlace(typedName)
             ) : (
               <div className="saved-places-empty">
-                {savedQuery.trim() ? '沒有符合的地標' : '尚無已存地標'}
+                尚無已存地標
                 <a
                   href={hrefFor(ROUTES.REGIONS, { kind: 'point' })}
                   className="landmark-regions-jump"
@@ -624,22 +633,12 @@ function LocationMapPickerModal({
                 </a>
               </div>
             )}
-            {!savedQuery.trim() && savedList.length > SAVED_LIST_CAP && (
+            {!typedName && savedList.length > SAVED_LIST_CAP && (
               <div className="saved-places-more">
                 還有 {savedList.length - SAVED_LIST_CAP} 筆，請搜尋名稱
               </div>
             )}
           </div>
-
-          <input
-            className="entry-text-input"
-            value={label}
-            onChange={(e) => {
-              setLabel(e.target.value);
-              labelTouchedRef.current = true;
-            }}
-            placeholder="地點名稱（可選）"
-          />
 
           <div className="map-hint">
             {hasInitial ? '拖曳標記或點擊地圖微調目前座標' : '點地圖或搜尋後選點'}

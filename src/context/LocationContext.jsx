@@ -14,7 +14,7 @@ import SlowGpsPrompt from '../components/SlowGpsPrompt';
 
 const LocationContext = createContext(null);
 const SLOW_GPS_MS = 3000;
-const FRESH_CACHE_MS = 10 * 60 * 1000;
+const AUTO_LIVE_MAX_MS = 5 * 60 * 1000;
 
 export function LocationProvider({ children }) {
   const [location, setLocationState] = useState(() => loadSmartLocation());
@@ -184,12 +184,11 @@ export function LocationProvider({ children }) {
     });
   }, []);
 
-  /** Live: GPS. Cache: reuse if fresh. Stale or missing cache: GPS once. Manual pin is never overwritten. */
+  /** Live mode always reads GPS. Cache mode keeps the saved pin, even after 5 minutes. */
   const resolveForAction = useCallback(async () => {
     const current = locationRef.current;
     if (current?.manual) return current;
-    const stale = !current?.updatedAt || Date.now() - current.updatedAt > FRESH_CACHE_MS;
-    if (locationMode !== 'live' && !stale) return current;
+    if (locationMode !== 'live' && current) return current;
     try {
       return await refreshLocation({ slowPromptMs: SLOW_GPS_MS });
     } catch {
@@ -198,8 +197,12 @@ export function LocationProvider({ children }) {
   }, [locationMode, refreshLocation]);
 
   useEffect(() => {
-    if (locationRef.current?.manual) return undefined;
+    const current = locationRef.current;
+    if (current?.manual) return undefined;
+    const age = current?.updatedAt ? Date.now() - current.updatedAt : Infinity;
+    if (current && age > AUTO_LIVE_MAX_MS) return undefined;
     refreshLocation().catch(() => {});
+    return undefined;
   }, [refreshLocation]);
 
   const mapsUrl = useMemo(() => {

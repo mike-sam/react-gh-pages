@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import HeaderActions from './HeaderActions';
 import HomeQuickAccess from './HomeQuickAccess';
 import { FloatingStackItem } from '../context/FloatingStackContext';
@@ -13,6 +13,9 @@ const SHOW_TOP_AFTER = 280;
 function PageChrome({ title, children, showHomeLink = true }) {
   const [progress, setProgress] = useState(0);
   const [showTop, setShowTop] = useState(false);
+  const [toolsAway, setToolsAway] = useState(false);
+  const lastScrollY = useRef(0);
+  const toolsLock = useRef(0);
 
   useEffect(() => {
     let raf = 0;
@@ -22,8 +25,21 @@ function PageChrome({ title, children, showHomeLink = true }) {
       const scrollTop = window.scrollY || el.scrollTop || 0;
       const max = Math.max(1, el.scrollHeight - window.innerHeight);
       const next = Math.min(1, Math.max(0, scrollTop / max));
+      const delta = scrollTop - lastScrollY.current;
       setProgress(next);
       setShowTop(scrollTop > SHOW_TOP_AFTER);
+      const now = Date.now();
+      if (now >= toolsLock.current) {
+        if (scrollTop < 12) setToolsAway(false);
+        else if (delta > 10) {
+          setToolsAway(true);
+          toolsLock.current = now + 280;
+        } else if (delta < -10) {
+          setToolsAway(false);
+          toolsLock.current = now + 280;
+        }
+      }
+      lastScrollY.current = scrollTop;
     };
     const onScroll = () => {
       if (raf) return;
@@ -46,7 +62,7 @@ function PageChrome({ title, children, showHomeLink = true }) {
 
   return (
     <div className="page-chrome">
-      <div className="page-chrome-top">
+      <div className={`page-chrome-top${toolsAway ? ' is-tools-away' : ''}`}>
         <div className="page-chrome-bar">
           {showHomeLink ? (
             <a
