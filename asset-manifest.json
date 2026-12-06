@@ -1,12 +1,12 @@
 {
   "files": {
-    "main.css": "/react-gh-pages/static/css/main.7b0714b3.css",
-    "main.js": "/react-gh-pages/static/js/main.fc563ca9.js",
+    "main.css": "/react-gh-pages/static/css/main.bf9a2a2a.css",
+    "main.js": "/react-gh-pages/static/js/main.0c76f58d.js",
     "static/js/206.d8e6a1a1.chunk.js": "/react-gh-pages/static/js/206.d8e6a1a1.chunk.js",
     "index.html": "/react-gh-pages/index.html"
   },
   "entrypoints": [
-    "static/css/main.7b0714b3.css",
-    "static/js/main.fc563ca9.js"
+    "static/css/main.bf9a2a2a.css",
+    "static/js/main.0c76f58d.js"
   ]
 }
