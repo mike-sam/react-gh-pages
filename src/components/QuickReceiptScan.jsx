@@ -7,6 +7,13 @@ function QuickReceiptScan({ onPhoto, busy = false, status = '' }) {
   const albumRef = useRef(null);
   const [working, setWorking] = useState(false);
   const [hint, setHint] = useState('');
+  const [cropFirst, setCropFirst] = useState(() => {
+    try {
+      return localStorage.getItem('quickScanCrop') !== '0';
+    } catch {
+      return true;
+    }
+  });
 
   const handle = async (e) => {
     const file = e.target.files?.[0];
@@ -17,7 +24,7 @@ function QuickReceiptScan({ onPhoto, busy = false, status = '' }) {
     try {
       const photo = await compressReceiptFile(file);
       setHint('');
-      await onPhoto?.(photo);
+      await onPhoto?.(photo, { crop: cropFirst });
     } catch (err) {
       setHint(String(err?.message || '處理失敗').slice(0, 80));
     } finally {
@@ -37,7 +44,7 @@ function QuickReceiptScan({ onPhoto, busy = false, status = '' }) {
         onClick={() => cameraRef.current?.click()}
       >
         <span aria-hidden>📷</span>
-        {busy ? '辨識中…' : working ? '處理中…' : '拍收據直接辨識'}
+        {busy ? '辨識中…' : working ? '處理中…' : cropFirst ? '拍收據辨識' : '拍收據直接辨識'}
       </button>
       <button
         type="button"
@@ -49,6 +56,22 @@ function QuickReceiptScan({ onPhoto, busy = false, status = '' }) {
         <span aria-hidden>🖼️</span>
         相冊
       </button>
+      <label className="quick-receipt-crop">
+        <input
+          type="checkbox"
+          checked={cropFirst}
+          onChange={(e) => {
+            const on = e.target.checked;
+            setCropFirst(on);
+            try {
+              localStorage.setItem('quickScanCrop', on ? '1' : '0');
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+        先裁邊再辨識（去掉背景雜訊）
+      </label>
       {(hint || status) && <div className="quick-receipt-hint">{hint || status}</div>}
     </div>
   );

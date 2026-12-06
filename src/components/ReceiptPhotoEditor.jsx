@@ -301,7 +301,7 @@ function CropBox({ crop, onChange }) {
   );
 }
 
-function ReceiptPhotoEditor({ photo, onApply, onClose, onSuggest }) {
+function ReceiptPhotoEditor({ photo, onApply, onClose, onSuggest, suggestLabel = '建議', hint = '' }) {
   const overlayRef = useRef(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -600,6 +600,7 @@ function ReceiptPhotoEditor({ photo, onApply, onClose, onSuggest }) {
               }}
             />
           </label>
+          {hint ? <p className="receipt-editor-hint is-strong">{hint}</p> : null}
           <p className="receipt-editor-hint">
             左右旋轉、先裁掉多餘邊，再看壓縮預覽。套用後才寫進送出檔，送出前可再改。
           </p>
@@ -610,7 +611,7 @@ function ReceiptPhotoEditor({ photo, onApply, onClose, onSuggest }) {
           </button>
           {onSuggest ? (
             <button type="button" className="receipt-editor-apply is-suggest" disabled={busy} onClick={suggest}>
-              建議
+              {suggestLabel}
             </button>
           ) : null}
         </div>

@@ -185,6 +185,7 @@ function ExpensePage() {
   const [aiTemplateSaved, setAiTemplateSaved] = useState(aiSeed.template);
   const [aiTplLoaded, setAiTplLoaded] = useState(aiSeed.fetched);
   const [quickScanMsg, setQuickScanMsg] = useState('');
+  const [quickCropIndex, setQuickCropIndex] = useState(-1);
   const aiFollowRef = useRef(null);
   const [aiTplBusy, setAiTplBusy] = useState(false);
   const [aiTplMsg, setAiTplMsg] = useState('');
@@ -556,11 +557,8 @@ function ExpensePage() {
     }
   };
 
-  /** Top shortcut: add the photo, load AI settings if needed, then recognise immediately. */
-  const quickScanReceipt = async (photo) => {
-    if (!photo?.base64 || aiLock.current || aiBusyIndex >= 0) return;
-    const index = photos.length;
-    setPhotos((prev) => [...prev, photo]);
+  /** Recognise one photo, loading AI settings first if this page has not read them yet. */
+  const recogniseWithConfig = async (index, photo) => {
     setQuickScanMsg('讀取 AI 設定…');
     let tpl = aiTemplate;
     if (!aiTplLoaded || !peekAiPrompt()) {
@@ -575,6 +573,20 @@ function ExpensePage() {
     window.setTimeout(() => {
       aiFollowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 120);
+  };
+
+  /** Top shortcut: add the photo; crop first (default) or recognise straight away. */
+  const quickScanReceipt = async (photo, { crop = true } = {}) => {
+    if (!photo?.base64 || aiLock.current || aiBusyIndex >= 0) return;
+    const index = photos.length;
+    setPhotos((prev) => [...prev, photo]);
+    if (crop) {
+      setQuickCropIndex(index);
+      setEditPhotoIndex(index);
+      setQuickScanMsg('拖曳邊框裁掉背景，再按「裁好，辨識」');
+      return;
+    }
+    await recogniseWithConfig(index, photo);
   };
 
   const copyAiPrompt = async () => {
@@ -1939,16 +1951,25 @@ function ExpensePage() {
         {editPhotoIndex >= 0 && photos[editPhotoIndex] ? (
           <ReceiptPhotoEditor
             photo={photos[editPhotoIndex]}
-            onClose={() => setEditPhotoIndex(-1)}
+            suggestLabel={quickCropIndex === editPhotoIndex ? '裁好，辨識' : '建議'}
+            hint={quickCropIndex === editPhotoIndex ? '拖曳邊框或四角，只留收據，背景越少辨識越準。' : ''}
+            onClose={() => {
+              setEditPhotoIndex(-1);
+              setQuickCropIndex(-1);
+              setQuickScanMsg('');
+            }}
             onApply={(next) => {
               setPhotos((list) => list.map((p, i) => (i === editPhotoIndex ? next : p)));
               setEditPhotoIndex(-1);
+              setQuickCropIndex(-1);
+              setQuickScanMsg('');
             }}
             onSuggest={(next) => {
               const index = editPhotoIndex;
               setPhotos((list) => list.map((p, i) => (i === index ? next : p)));
               setEditPhotoIndex(-1);
-              askAiForPhoto(index, { photo: next });
+              setQuickCropIndex(-1);
+              recogniseWithConfig(index, next);
             }}
           />
         ) : null}
