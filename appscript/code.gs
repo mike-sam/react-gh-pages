@@ -200,6 +200,8 @@ const doPost = (request = {}) => {
         return handleParkLocation(data);
       case 'analyzeReceipt':
         return handleAnalyzeReceipt(data);
+      case 'aiProxy':
+        return handleAiProxy(data);
       case 'getAiPrompt':
         return handleGetAiPrompt();
       case 'setAiPrompt':
@@ -1595,6 +1597,55 @@ function ensureAiSuggestSheet() {
     sheet.setFrozenRows(1);
   }
   return sheet;
+}
+
+/**
+ * 瀏覽器直打 OpenAI 會被 CORS 擋（preflight 被拒），改由 GAS 轉送。
+ * data: { provider: 'openai' | 'mistral', body: {...chat completions body} }
+ * Key 只從 KeyValueConfig group AI 讀，不接受前端傳 key。
+ */
+function handleAiProxy(data) {
+  data = data || {};
+  var provider = String(data.provider || 'openai').toLowerCase();
+  try {
+    var ai = lookupGroupMap_('AI');
+    var url;
+    var key;
+    if (provider === 'mistral') {
+      url = 'https://api.mistral.ai/v1/chat/completions';
+      key = String(ai.MISTRALKEY || lookupKeyValue_('MistralKey', 'AI') || '').trim();
+    } else {
+      provider = 'openai';
+      url = 'https://api.openai.com/v1/chat/completions';
+      key = String(
+        ai.OPENAPIKEY || ai.OPENAIKEY || lookupKeyValue_('OPENAPIKey', 'AI') || lookupKeyValue_('OPENAIKey', 'AI') || ''
+      ).trim();
+    }
+    if (!key) return jsonOut({ success: false, status: 0, error: provider + ' key 未設定（KeyValueConfig AI）' });
+    var body = data.body;
+    if (typeof body === 'string') body = JSON.parse(body);
+    if (!body || typeof body !== 'object' || !body.model || !body.messages) {
+      return jsonOut({ success: false, status: 0, error: 'body 缺 model / messages' });
+    }
+    var res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + key },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    });
+    var code = res.getResponseCode();
+    var text = res.getContentText() || '';
+    var parsed = null;
+    try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+    if (code < 200 || code >= 300) {
+      appendLog(['aiProxy error', provider, body.model, code, String(text).slice(0, 300)]);
+    }
+    return jsonOut({ success: code >= 200 && code < 300, status: code, provider: provider, data: parsed, text: parsed ? '' : String(text).slice(0, 500) });
+  } catch (error) {
+    appendLog(['aiProxy exception', provider, String(error)]);
+    return jsonOut({ success: false, status: 0, error: String(error).slice(0, 300) });
+  }
 }
 
 /**

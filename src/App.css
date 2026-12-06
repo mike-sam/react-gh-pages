@@ -11287,3 +11287,111 @@ body.has-expense-submit-dock .floating-stack {
   transform: rotate(-45deg);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
+
+/* Vehicle map: locate-me */
+.parking-map-locate-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 100px;
+  z-index: 650;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.15));
+  background: var(--bg-card, #fff);
+  color: #1a73e8;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+  padding: 0;
+}
+.parking-map-locate-btn.is-busy svg {
+  animation: parking-locate-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes parking-locate-pulse {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+.parking-map-locate-msg {
+  position: absolute;
+  left: 50%;
+  bottom: 38px;
+  transform: translateX(-50%);
+  z-index: 650;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(32, 33, 36, 0.86);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+.parking-me-icon { background: none; border: none; }
+.parking-me-dot {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #1a73e8;
+  border: 3px solid #fff;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 6px rgba(26, 115, 232, 0.22);
+}
+
+/* Location menu is portaled to body so the sticky header cannot clip it */
+.location-mode-menu.is-portal {
+  position: fixed;
+  top: auto;
+  right: auto;
+  z-index: 5000;
+}
+.location-mode-note {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-muted, #888);
+  border-top: 1px solid var(--border, #333945);
+  margin-top: 4px;
+}
+
+/* Expense: top receipt scan shortcut */
+.quick-receipt-scan {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.quick-receipt-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #d0d4da);
+  background: var(--bg-card, #fff);
+  color: var(--text, #202124);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.quick-receipt-btn.is-primary {
+  background: var(--accent, #1a73e8);
+  border-color: var(--accent, #1a73e8);
+  color: #fff;
+}
+.quick-receipt-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.quick-receipt-hint {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--text-muted, #777);
+}

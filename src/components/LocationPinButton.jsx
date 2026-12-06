@@ -45,6 +45,9 @@ function LocationPinButton({ compact = false }) {
   const clickTimer = useRef(null);
   const flashTimer = useRef(null);
   const wrapRef = useRef(null);
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+  const [menuPos, setMenuPos] = useState(null);
 
   const showFlash = (text) => {
     setFlash(text);
@@ -58,11 +61,29 @@ function LocationPinButton({ compact = false }) {
 
   useEffect(() => {
     if (!menuOpen) return undefined;
-    const onPointer = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setMenuOpen(false);
+    const place = () => {
+      const r = btnRef.current?.getBoundingClientRect();
+      if (!r) return;
+      setMenuPos({
+        top: Math.round(r.bottom + 6),
+        right: Math.max(8, Math.round(window.innerWidth - r.right)),
+      });
     };
+    place();
+    const onPointer = (e) => {
+      if (wrapRef.current?.contains(e.target)) return;
+      if (menuRef.current?.contains(e.target)) return;
+      setMenuOpen(false);
+    };
+    const onScroll = () => setMenuOpen(false);
     document.addEventListener('pointerdown', onPointer, true);
-    return () => document.removeEventListener('pointerdown', onPointer, true);
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, [menuOpen]);
 
   const handleSingleOrDouble = () => {
@@ -109,6 +130,7 @@ function LocationPinButton({ compact = false }) {
   return (
     <div className="location-pin-wrap" ref={wrapRef}>
       <button
+        ref={btnRef}
         type="button"
         className={[
           'location-pin-btn',
@@ -128,8 +150,13 @@ function LocationPinButton({ compact = false }) {
         <PinIcon />
       </button>
 
-      {menuOpen && (
-        <div className="location-mode-menu" role="menu">
+      {menuOpen && menuPos && createPortal(
+        <div
+          ref={menuRef}
+          className="location-mode-menu is-portal"
+          role="menu"
+          style={{ top: menuPos.top, right: menuPos.right }}
+        >
           <button
             type="button"
             className={`location-mode-item${locationMode === 'cache' ? ' is-active' : ''}`}
@@ -175,7 +202,9 @@ function LocationPinButton({ compact = false }) {
           >
             地圖管理
           </button>
-        </div>
+          <div className="location-mode-note">快取超過 5 分鐘，操作時自動改用實時 GPS</div>
+        </div>,
+        document.body
       )}
 
       {flash &&

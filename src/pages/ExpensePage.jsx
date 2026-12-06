@@ -10,6 +10,7 @@ import PageChrome from '../components/PageChrome';
 import EntryUrlExamples from '../components/EntryUrlExamples';
 import AmountTripleRow from '../components/AmountTripleRow';
 import TaxAddonStrip, { computeFinalAmount, formatTaxAddonTags } from '../components/TaxAddonStrip';
+import QuickReceiptScan from '../components/QuickReceiptScan';
 import CameraAICapture from '../components/CameraAICapture';
 import ReceiptPhotoEditor from '../components/ReceiptPhotoEditor';
 import { useOfflineQueue } from '../context/QueueContext';
@@ -183,6 +184,8 @@ function ExpensePage() {
   const [aiTemplate, setAiTemplate] = useState(aiSeed.template);
   const [aiTemplateSaved, setAiTemplateSaved] = useState(aiSeed.template);
   const [aiTplLoaded, setAiTplLoaded] = useState(aiSeed.fetched);
+  const [quickScanMsg, setQuickScanMsg] = useState('');
+  const aiFollowRef = useRef(null);
   const [aiTplBusy, setAiTplBusy] = useState(false);
   const [aiTplMsg, setAiTplMsg] = useState('');
   const [itemizedImport, setItemizedImport] = useState(() =>
@@ -460,11 +463,11 @@ function ExpensePage() {
     }
   };
 
-  const askAiForPhoto = async (index, { pack = false, photo: photoOverride } = {}) => {
+  const askAiForPhoto = async (index, { pack = false, photo: photoOverride, template: tplOverride } = {}) => {
     const photo = photoOverride || photos[index];
     if (!photo?.base64 || aiLock.current || aiBusyIndex >= 0) return;
     aiLock.current = true;
-    const tpl = aiTemplate;
+    const tpl = tplOverride || aiTemplate;
     const whenStr = formatWhen(selectedDateTime);
     const localPrompt = receiptPromptFor(selectedTag, input, tpl, whenStr);
     setAiBusyIndex(index);
@@ -551,6 +554,27 @@ function ExpensePage() {
       aiLock.current = false;
       setAiBusyIndex(-1);
     }
+  };
+
+  /** Top shortcut: add the photo, load AI settings if needed, then recognise immediately. */
+  const quickScanReceipt = async (photo) => {
+    if (!photo?.base64 || aiLock.current || aiBusyIndex >= 0) return;
+    const index = photos.length;
+    setPhotos((prev) => [...prev, photo]);
+    setQuickScanMsg('讀取 AI 設定…');
+    let tpl = aiTemplate;
+    if (!aiTplLoaded || !peekAiPrompt()) {
+      tpl = (await fetchAiConfig()) || aiTemplate;
+    }
+    setQuickScanMsg('辨識中…結果在下方');
+    window.setTimeout(() => {
+      aiFollowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    await askAiForPhoto(index, { photo, template: tpl });
+    setQuickScanMsg('');
+    window.setTimeout(() => {
+      aiFollowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
   };
 
   const copyAiPrompt = async () => {
@@ -1511,6 +1535,11 @@ function ExpensePage() {
             </button>
           </div>
         )}
+        <QuickReceiptScan
+          onPhoto={quickScanReceipt}
+          busy={aiBusyIndex >= 0}
+          status={quickScanMsg}
+        />
         <div className={`step-section${!(selectedTag && String(input || '').trim()) ? ' is-incomplete' : ''}`}>
           <TagSelector
             input={input}
@@ -1924,7 +1953,7 @@ function ExpensePage() {
           />
         ) : null}
         {(aiError || aiStatus || aiMeta.prompt || aiSuggestions.length > 0 || aiCalAsk || aiPicked) && (
-          <div className="ai-suggest-follow">
+          <div className="ai-suggest-follow" ref={aiFollowRef}>
             {(aiError || aiStatus || aiMeta.prompt || aiSuggestions.length > 0) && (
               <div className="ai-suggest-panel">
                 {aiStatus && !aiError ? <div className="ai-suggest-hint">{aiStatus}</div> : null}
@@ -1956,7 +1985,7 @@ function ExpensePage() {
                 </div>
                 {aiError ? (
                   <div className="ai-suggest-hint">
-                    建議直打 Gemini，8 秒內沒回就改 OpenAI。複製 curl 不含照片。
+                    Gemini 直連；OpenAI 經 Apps Script 代理（瀏覽器直連會被 CORS 擋）。複製 curl 不含照片。
                   </div>
                 ) : null}
                 {aiMeta.prompt ? (

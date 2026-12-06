@@ -184,11 +184,12 @@ export function LocationProvider({ children }) {
     });
   }, []);
 
-  /** Live mode always reads GPS. Cache mode keeps the saved pin, even after 5 minutes. */
+  /** Live mode always reads GPS. Cache mode uses the saved pin while it is under 5 minutes old, then goes live. Manual pins stay. */
   const resolveForAction = useCallback(async () => {
     const current = locationRef.current;
     if (current?.manual) return current;
-    if (locationMode !== 'live' && current) return current;
+    const age = current?.updatedAt ? Date.now() - current.updatedAt : Infinity;
+    if (locationMode !== 'live' && current && age <= AUTO_LIVE_MAX_MS) return current;
     try {
       return await refreshLocation({ slowPromptMs: SLOW_GPS_MS });
     } catch {
@@ -199,8 +200,6 @@ export function LocationProvider({ children }) {
   useEffect(() => {
     const current = locationRef.current;
     if (current?.manual) return undefined;
-    const age = current?.updatedAt ? Date.now() - current.updatedAt : Infinity;
-    if (current && age > AUTO_LIVE_MAX_MS) return undefined;
     refreshLocation().catch(() => {});
     return undefined;
   }, [refreshLocation]);

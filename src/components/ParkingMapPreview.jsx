@@ -4,6 +4,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { DEFAULT_MAP_CENTER, withMapFallback } from '../utils/mapDefaults';
 import { tilesFor } from './map/LeafletBits';
+import { useSmartLocation } from '../hooks/useSmartLocation';
 
 const MAX_ZOOM = 19;
 const DEFAULT_ZOOM = 16;
@@ -267,6 +268,26 @@ function FlyToMarkerOnNonce({ lat, lng, nonce }) {
   return null;
 }
 
+/** Camera fly to "me" when nonce bumps. */
+function FlyToMeOnNonce({ lat, lng, nonce }) {
+  const map = useMap();
+  const prev = useRef(nonce);
+  useEffect(() => {
+    if (!nonce || nonce === prev.current) return;
+    prev.current = nonce;
+    if (typeof lat !== 'number' || typeof lng !== 'number') return;
+    focusLatLng(map, lat, lng, Math.max(map.getZoom() || DEFAULT_ZOOM, 17));
+  }, [nonce, lat, lng, map]);
+  return null;
+}
+
+const ME_ICON = L.divIcon({
+  className: 'parking-me-icon',
+  html: '<span class="parking-me-dot"></span>',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+});
+
 function openInGoogleMaps(lat, lng) {
   if (typeof lat !== 'number' || typeof lng !== 'number') return;
   const url = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
@@ -315,7 +336,27 @@ function ParkingMapPreview({
   const [offMarker, setOffMarker] = useState(false);
   const [returnNonce, setReturnNonce] = useState(0);
   const returnBtnRef = useRef(null);
+  const locateBtnRef = useRef(null);
   const canEdit = editable && interactive;
+  const { refreshLocation } = useSmartLocation();
+  const [me, setMe] = useState(null);
+  const [meNonce, setMeNonce] = useState(0);
+  const [locating, setLocating] = useState(false);
+  const [locateMsg, setLocateMsg] = useState('');
+
+  useEffect(() => {
+    const el = locateBtnRef.current;
+    if (!el) return undefined;
+    L.DomEvent.disableClickPropagation(el);
+    L.DomEvent.disableScrollPropagation(el);
+    return undefined;
+  }, [interactive]);
+
+  useEffect(() => {
+    if (!locateMsg) return undefined;
+    const t = window.setTimeout(() => setLocateMsg(''), 2600);
+    return () => window.clearTimeout(t);
+  }, [locateMsg]);
 
   // Keep Leaflet from treating the overlay button as a map click (would move the pin)
   useEffect(() => {
@@ -353,6 +394,29 @@ function ParkingMapPreview({
     if (!canEdit) return;
     setPosition([nextLat, nextLng]);
     onChange?.(nextLat, nextLng);
+  };
+
+  /** GPS now → blue dot + fly; editing one vehicle → also move its pin here. */
+  const locateMe = async () => {
+    if (locating) return;
+    setLocating(true);
+    try {
+      const fix = await refreshLocation({ fresh: true });
+      if (!fix || typeof fix.lat !== 'number') throw new Error('沒有座標');
+      const live = fix.manual !== true && fix.updatedAt && Date.now() - fix.updatedAt < 60000;
+      setMe({ lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy });
+      setMeNonce((n) => n + 1);
+      if (canEdit && activePlate && activePlate !== 'all') {
+        handleChange(fix.lat, fix.lng);
+        setLocateMsg(live ? '已把車輛標記移到目前位置，記得按「儲存位置」' : 'GPS 沒回，用快取位置');
+      } else {
+        setLocateMsg(live ? '已定位目前位置' : 'GPS 沒回，顯示快取位置');
+      }
+    } catch (err) {
+      setLocateMsg(`定位失敗：${String(err?.message || err || '').slice(0, 60)}`);
+    } finally {
+      setLocating(false);
+    }
   };
 
   const toggleFullscreen = async () => {
@@ -551,7 +615,35 @@ function ParkingMapPreview({
           lng={editingSingle ? position[1] : locatedFleet[0]?.lng}
           nonce={returnNonce}
         />
+        {me && (
+          <Marker position={[me.lat, me.lng]} icon={ME_ICON} interactive={false} zIndexOffset={-100} />
+        )}
+        <FlyToMeOnNonce lat={me?.lat} lng={me?.lng} nonce={meNonce} />
       </MapContainer>
+
+      {interactive && (
+        <button
+          ref={locateBtnRef}
+          type="button"
+          className={`parking-map-locate-btn${locating ? ' is-busy' : ''}`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            locateMe();
+          }}
+          title={editingSingle ? '定位目前位置並把車輛標記移過來' : '定位目前位置'}
+          aria-label="定位目前位置"
+          disabled={locating}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.94 3A8.99 8.99 0 0 0 13 3.06V1h-2v2.06A8.99 8.99 0 0 0 3.06 11H1v2h2.06A8.99 8.99 0 0 0 11 20.94V23h2v-2.06A8.99 8.99 0 0 0 20.94 13H23v-2h-2.06zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"
+            />
+          </svg>
+        </button>
+      )}
+      {locateMsg && <div className="parking-map-locate-msg" role="status">{locateMsg}</div>}
 
       {!interactive && (
         <div className="parking-map-lock" aria-live="polite">
@@ -562,7 +654,7 @@ function ParkingMapPreview({
       {editingSingle && interactive && !isFullscreen && (
         <div className="parking-map-hint">
           {typeof lat === 'number'
-            ? '拖曳標記 · 點地圖 · 雙指縮放'
+            ? '拖曳標記 · 點地圖 · ⌖ 定位到我'
             : `無 GPS 也可點地圖選點（預設 ${DEFAULT_MAP_CENTER.lat}, ${DEFAULT_MAP_CENTER.lng} 附近）`}
         </div>
       )}

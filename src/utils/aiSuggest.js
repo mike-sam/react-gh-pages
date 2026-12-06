@@ -535,6 +535,16 @@ async function fetchJson(url, init, timeoutMs) {
   }
 }
 
+/** Chat completions via Apps Script (OpenAI blocks browser CORS). Same shape as fetchJson. */
+async function proxyChatJson(provider, body, timeoutMs) {
+  const out = await postGasJson({ action: 'aiProxy', provider, body }, Math.max(timeoutMs || 0, 30000));
+  if (out && out.status == null && out.error) {
+    return { ok: false, status: 0, data: { error: { message: out.error } }, text: out.error };
+  }
+  const data = out?.data || (out?.error ? { error: { message: out.error } } : null);
+  return { ok: Boolean(out?.success), status: Number(out?.status) || 0, data, text: out?.text || out?.error || '' };
+}
+
 function looksLikeSuggestion(s) {
   return !!(
     s &&
@@ -965,18 +975,8 @@ async function callOpenAiBrowser({ apiKey, model, mimeType, base64, prompt, time
     if (temperature != null) body.temperature = temperature;
     return body;
   };
-  const post = (body) => fetchJson(
-    'https://api.openai.com/v1/chat/completions',
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(body),
-    },
-    timeoutMs
-  );
+  // api.openai.com rejects the browser preflight → always go through Apps Script.
+  const post = (body) => proxyChatJson('openai', body, timeoutMs);
   try {
     let tokenField = 'max_tokens';
     let temperature = 0.2;
@@ -999,7 +999,7 @@ async function callOpenAiBrowser({ apiKey, model, mimeType, base64, prompt, time
   } catch (err) {
     const msg = String(err?.message || err || '');
     if (err?.name === 'AbortError' || /aborted/i.test(msg)) throw new Error('OpenAI 逾時');
-    if (/Failed to fetch|NetworkError/i.test(msg)) throw new Error('OpenAI Failed to fetch（瀏覽器 CORS 擋了）');
+    if (/Failed to fetch|NetworkError/i.test(msg)) throw new Error('OpenAI：連不上 Apps Script 代理');
     throw err instanceof Error ? err : new Error(msg);
   }
 }
@@ -1018,25 +1018,32 @@ async function callMistralBrowser({ apiKey, model, mimeType, base64, prompt, tim
         image_url: `data:${img.mimeType || 'image/jpeg'};base64,${img.base64}`,
       })),
   ];
+  const body = {
+    model: m,
+    temperature: 0.2,
+    max_tokens: 2500,
+    response_format: { type: 'json_object' },
+    messages: [{ role: 'user', content }],
+  };
   try {
-    const res = await fetchJson(
-      'https://api.mistral.ai/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
+    let res;
+    try {
+      res = await fetchJson(
+        'https://api.mistral.ai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(body),
         },
-        body: JSON.stringify({
-          model: m,
-          temperature: 0.2,
-          max_tokens: 2500,
-          response_format: { type: 'json_object' },
-          messages: [{ role: 'user', content }],
-        }),
-      },
-      timeoutMs
-    );
+        timeoutMs
+      );
+    } catch (netErr) {
+      if (!/Failed to fetch|NetworkError|Load failed/i.test(String(netErr?.message || netErr))) throw netErr;
+      res = await proxyChatJson('mistral', body, timeoutMs);
+    }
     if (!res.ok) {
       const msg = String((res.data && res.data.error && res.data.error.message) || '').trim();
       throw new Error(`Mistral HTTP ${res.status}${msg ? `: ${msg}` : ''}`);
