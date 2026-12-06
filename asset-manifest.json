@@ -1,15 +1,12 @@
 {
   "files": {
-    "main.css": "/react-gh-pages/static/css/main.b654129e.css",
-    "main.js": "/react-gh-pages/static/js/main.fc9c103c.js",
-    "static/js/453.2bc1b0a0.chunk.js": "/react-gh-pages/static/js/453.2bc1b0a0.chunk.js",
-    "index.html": "/react-gh-pages/index.html",
-    "main.b654129e.css.map": "/react-gh-pages/static/css/main.b654129e.css.map",
-    "main.fc9c103c.js.map": "/react-gh-pages/static/js/main.fc9c103c.js.map",
-    "453.2bc1b0a0.chunk.js.map": "/react-gh-pages/static/js/453.2bc1b0a0.chunk.js.map"
+    "main.css": "/react-gh-pages/static/css/main.7b0714b3.css",
+    "main.js": "/react-gh-pages/static/js/main.fc563ca9.js",
+    "static/js/206.d8e6a1a1.chunk.js": "/react-gh-pages/static/js/206.d8e6a1a1.chunk.js",
+    "index.html": "/react-gh-pages/index.html"
   },
   "entrypoints": [
-    "static/css/main.b654129e.css",
-    "static/js/main.fc9c103c.js"
+    "static/css/main.7b0714b3.css",
+    "static/js/main.fc563ca9.js"
   ]
 }
